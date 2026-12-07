@@ -73,11 +73,11 @@ def hcp_direction_cartesian(indices: Sequence[int], c_over_a: float) -> Vector:
 
 
 def hcp_normal_cartesian(indices: Sequence[int], c_over_a: float) -> Vector:
-    h, k, _i, l = indices
+    h, k, _i, ell = indices
     return (
         float(h),
         (h + 2.0 * k) / math.sqrt(3.0),
-        l / c_over_a,
+        ell / c_over_a,
     )
 
 

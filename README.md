@@ -41,14 +41,14 @@
 
 ## 启动
 
-需要 Python 3.10 或更新版本，只用标准库。本机用 `py -3`（Python 3.13）跑通。
+需要 Python 3.10 或更新版本，只用标准库。本机用 `py -3`（Python 3.12）跑通。
 
 在 SlipRank 目录双击 `run.cmd`。它计算合成示例 `examples\c_axis_tension.json`，写入 `outputs\c_axis_tension\`，然后暂停，窗口不会马上关掉。
 
 不需要暂停时：
 
 ```powershell
-cd E:\Vibe_coding\SlipRank
+cd E:\Vibe_coding\03_Mechanics_Thermo_Materials\02_Plasticity_Elasticity\SlipRank
 .\run.cmd nopause
 .\run-example.cmd
 ```
@@ -187,7 +187,7 @@ py -3 -m sliprank examples\bad_zero_load.json --out outputs\bad
 ## 测试
 
 ```powershell
-cd E:\Vibe_coding\SlipRank
+cd E:\Vibe_coding\03_Mechanics_Thermo_Materials\02_Plasticity_Elasticity\SlipRank
 py -3 -m unittest tests.test_schmid tests.test_friendly tests.test_wizard tests.test_indices_display -v
 ```
 
