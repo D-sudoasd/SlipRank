@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from sliprank.report import render_csv, render_report, render_summary, render_svg
 from sliprank.schmid import SlipRankError, AnalysisResult, evaluate, requests_from_mapping
@@ -17,21 +18,36 @@ def _read_document(path: Path) -> object:
         raise SlipRankError(f"找不到输入文件：{path}")
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
+    except UnicodeDecodeError as exc:
+        raise SlipRankError("请用 UTF-8 编码保存输入 JSON。") from exc
     except json.JSONDecodeError as exc:
         raise SlipRankError(f"输入不是合法 JSON：{exc.msg}（第 {exc.lineno} 行）。") from exc
 
 
-def _write_outputs(results: list[AnalysisResult], out_dir: Path, input_name: str) -> str:
+def _write_outputs(results: list[AnalysisResult], out_dir: Path, input_path: Path | None) -> str:
+    input_name = input_path.name if input_path is not None else "interactive"
     report = render_report(results)
-    out_dir.mkdir(parents=True, exist_ok=True)
     files = {
         "report.md": report,
         "systems.csv": render_csv(results),
         "summary.json": render_summary(results, input_name),
         "ranking.svg": render_svg(results),
     }
-    for name, text in files.items():
-        (out_dir / name).write_bytes(text.encode("utf-8"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name in files:
+        target = out_dir / name
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise SlipRankError(f"输出位置不是普通文件，请更换目录 {target}")
+        if input_path is not None and target.exists() and target.samefile(input_path):
+            raise SlipRankError(f"输出文件与输入文件相同，请更换目录 {target}")
+    # Stage all four files before publishing. Replacing each entry also avoids
+    # writing through an existing hard link to an unrelated file.
+    with TemporaryDirectory(dir=out_dir, prefix=".sliprank-") as temp:
+        staging = Path(temp)
+        for name, text in files.items():
+            (staging / name).write_bytes(text.encode("utf-8"))
+        for name in files:
+            (staging / name).replace(out_dir / name)
     saved = out_dir.resolve()
     return report + f"\n保存目录：{saved}\n" + "\n".join(f"已写 {name}" for name in files) + "\n"
 
@@ -40,7 +56,7 @@ def run_case(input_path: Path, out_dir: Path) -> str:
     document = _read_document(input_path)
     requests = requests_from_mapping(document)
     results = [evaluate(request) for request in requests]
-    return _write_outputs(results, out_dir, input_path.name)
+    return _write_outputs(results, out_dir, input_path)
 
 
 def _ask(prompt: str) -> str:
@@ -78,7 +94,7 @@ def run_interactive(out_dir: Path) -> str:
     )
     requests = requests_from_mapping(document)
     results = [evaluate(request) for request in requests]
-    return _write_outputs(results, out_dir, "interactive")
+    return _write_outputs(results, out_dir, None)
 
 
 def _utf8_stdio() -> None:
@@ -108,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
             if not args.input:
                 parser.error("需要 JSON 输入，或改用 --interactive。")
             text = run_case(Path(args.input), Path(args.out))
-    except (SlipRankError, WizardError) as exc:
+    except (SlipRankError, WizardError, OSError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     print(text, end="")

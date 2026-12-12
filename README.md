@@ -1,24 +1,20 @@
 # SlipRank
 
-给一个晶体方向，计算单轴拉伸或压缩下 α-Ti（HCP）和 β-Ti（BCC）滑移系、孪晶系的 Schmid 因子。若另外给出临界分切应力（CRSS），再计算分切应力和单晶 Sachs 屈服应力，并把排序表存下来。
+给定晶体坐标系下的载荷方向，按单轴拉伸或压缩条件计算 α-Ti（HCP）和 β-Ti（BCC）变形系的 Schmid 因子。给定施加应力可计算分切应力 τ，给定各家族的临界分切应力（CRSS）可估算单晶 Sachs 屈服应力。
 
-原位力学和衍射分析里，经常要先判断某个取向会先开动哪一个滑移或孪晶。这一步通常是对几个晶面手算夹角。SlipRank 把这一步收成一次可重复的计算。
+在原位衍射分析中，先区分晶面法向与载荷方向，再用 SlipRank 筛查几何上有利的滑移系和孪晶系。单个衍射峰的位移或 Schmid 排名都不足以证明某个变形系已经启动。
 
-## 和已有项目的差别
+## 相关项目
 
-2026-10-22 选题时读了 `TIDY_FOLDER_MAP.md` 的任务表和分类索引，并读了这些 README 的用途说明：
-
-- [MuSlice](../MuSlice/README.md)：由能量、组成和透射率估算透射样品厚度。
-- [anisoscope](../anisoscope/README.md)：由刚度矩阵检查弹性稳定性和方向弹性模量。
-- [LatticeScope](../LatticeScope/README.md)：比较晶格畸变、晶粒取向和同步辐射峰位。
-- [DirectionalPolar](../DirectionalPolar/README.md)：用 L、T、45° 三个宏观指标画面内性能极坐标图。
-- [StrainLink](../StrainLink/README.md)：把逐帧衍射记录对应到一条参考应力–应变曲线。
-- [StrainVista](../StrainVista/README.md)：把已有方位应变矩阵画成图。
-- [p212-beamworks](../p212-beamworks/README.md)：整理 P21.2 探测器数据和实验记录。
-- [AI-EPSC](../AI-EPSC/README.md)：衍射辅助的弹塑性自洽模型。
-- [AI-Dislocation](../AI-Dislocation/README.md)：衍射线形和给定参数下的位错密度估计。滑移系参数是线形模型的输入，不是某个加载方向的 Schmid 排序。
-
-这些项目都不输出“一个单轴方向上，各滑移系和孪晶系的 Schmid 因子、分切应力和 Sachs 应力”。
+- [MuSlice](https://github.com/D-sudoasd/MuSlice) 由能量、组成和透射率估算透射样品厚度。
+- `anisoscope` 由刚度矩阵检查弹性稳定性和方向弹性模量。
+- [LatticeScope](https://github.com/D-sudoasd/LatticeScope) 比较晶格畸变、晶粒取向和同步辐射峰位。
+- `DirectionalPolar` 用 L、T、45° 三个宏观指标画面内性能极坐标图。
+- [InSituLink](https://github.com/D-sudoasd/InSituLink) 把逐帧衍射记录对应到一条参考应力–应变曲线。
+- `StrainVista` 把已有方位应变矩阵画成图。
+- `p212-beamworks` 整理 P21.2 探测器数据和实验记录。
+- `AI-EPSC` 衍射辅助的弹塑性自洽模型。
+- `AI-Dislocation` 衍射线形和给定参数下的位错密度估计。其中滑移系参数用于线形模型。
 
 ## 本版做什么，不做什么
 
@@ -164,7 +160,7 @@ HCP 载荷用四个整数，且必须 u+v+t=0：
 "load": {"frame": "cartesian", "xyz": [1, 0, 1]}
 ```
 
-同一套 CRSS 下比较几个方向时，另加非空的 `orientations` 数组，每项里的 `load` 覆盖顶层 `load`。这不是第一次使用要走的路径。
+同一套 CRSS 下比较几个方向时，另加非空的 `orientations` 数组，每项里的 `load` 覆盖顶层 `load`。各项的 `orientation_name` 优先，其次采用该项的 `name`，都未填写时沿用顶层名称或按序编号。相同晶体结构和轴比会复用变形系几何，逐项独立计算应力与排序。
 
 `c_over_a` 只用于 HCP。不写时用 1.587，报告会标明这是缺省筛查值。BCC 不要写 `c_over_a`。CRSS 可以只写一部分家族；没写的家族不进入 Sachs 比较。
 
@@ -173,6 +169,8 @@ HCP 载荷用四个整数，且必须 u+v+t=0：
 紧凑 Miller 指数每个数字是一位，负号属于紧随其后的那一位。`(10-12)` 是 (1 0 -1 2)，`[2-1-10]` 是 [2 -1 -1 0]，`[2-1-1-3]` 是 [2 -1 -1 -3]。报告在紧凑形式旁边给出空格形式。CSV 和 JSON 里有分号分隔的整数指数。Excel 可能把 `(-1012)` 当成公式，请用整数列。
 
 ## 输入出错时
+
+请将输入 JSON 与这四个输出文件分开存放。遇到输入文件别名、输出符号链接或目标同名目录时，程序会在写出前报错。重新运行会替换输出目录中的同名报告。
 
 程序把原因写到标准错误，退出码为 2，并且不写结果文件。例如零矢量：
 
@@ -188,7 +186,7 @@ py -3 -m sliprank examples\bad_zero_load.json --out outputs\bad
 
 ```powershell
 cd E:\Vibe_coding\03_Mechanics_Thermo_Materials\02_Plasticity_Elasticity\SlipRank
-py -3 -m unittest tests.test_schmid tests.test_friendly tests.test_wizard tests.test_indices_display -v
+py -3 -m unittest discover -s tests -v
 ```
 
 Schmid 因子的期望值来自 cos45°×cos45° = 1/2、1/√6，以及上面的 c 轴孪晶闭合式，不是把程序上次的输出抄回来。

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 
 from sliprank.catalog import DeformationSystem, families_for, systems_for
 from sliprank.geometry import (
@@ -37,7 +38,6 @@ from sliprank.geometry import (
     dot,
     hcp_direction_cartesian,
     hcp_normal_cartesian,
-    norm,
     unit,
 )
 
@@ -122,14 +122,20 @@ class AnalysisResult:
 
 
 def _finite_number(value: object, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
-        raise SlipRankError(f"{name} 必须是有限数值；实际得到 {value!r}。")
-    return float(value)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise SlipRankError(f"{name} 必须是有限数值。")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise SlipRankError(f"{name} 超出浮点数范围。") from exc
+    if not math.isfinite(number):
+        raise SlipRankError(f"{name} 必须是有限数值。")
+    return number
 
 
 def _integral(value: object, name: str) -> int:
     number = _finite_number(value, name)
-    if not number.is_integer():
+    if not number.is_integer() or number != value:
         raise SlipRankError(f"{name} 必须是整数；实际得到 {value!r}。")
     return int(number)
 
@@ -236,7 +242,7 @@ def requests_from_mapping(document: object) -> tuple[AnalysisRequest, ...]:
                 raise SlipRankError(f"orientations 的第 {index} 项必须是对象。")
             merged = {**shared, **item}
             merged.pop("orientations", None)
-            if "orientation_name" not in merged and "name" in item:
+            if "orientation_name" not in item and "name" in item:
                 merged["orientation_name"] = item["name"]
             requests.append(_one_request(merged, f"orientation-{index}"))
         return tuple(requests)
@@ -245,15 +251,16 @@ def requests_from_mapping(document: object) -> tuple[AnalysisRequest, ...]:
 
 def _check_science(request: AnalysisRequest) -> None:
     if request.structure == "hcp":
-        if request.c_over_a is None or request.c_over_a <= 0.0:
+        if request.c_over_a is None or _finite_number(request.c_over_a, "c_over_a") <= 0.0:
             raise SlipRankError(f"c_over_a 必须大于 0；实际得到 {request.c_over_a}。")
-    if request.applied_stress_MPa is not None and request.applied_stress_MPa <= 0.0:
+    stress = request.applied_stress_MPa
+    if stress is not None and _finite_number(stress, "applied_stress_MPa") <= 0.0:
         raise SlipRankError(
             "applied_stress_MPa 必须大于 0，单位 MPa；拉或压已经由 loading 表示。"
             f"实际得到 {request.applied_stress_MPa}。"
         )
     for family, value in request.crss_MPa:
-        if value <= 0.0:
+        if _finite_number(value, f"CRSS『{family}』") <= 0.0:
             raise SlipRankError(f"CRSS『{family}』必须是大于 0 的数，单位 MPa；实际得到 {value}。")
     if request.load_frame == "miller_bravais" and request.load_indices is not None:
         u, v, t, _w = request.load_indices
@@ -277,7 +284,9 @@ def _load_cartesian(request: AnalysisRequest) -> tuple[float, float, float]:
         if request.load_indices is None:
             raise SlipRankError("BCC 载荷缺少 Miller 指数。")
         vector = bcc_cartesian(request.load_indices)
-    if norm(vector) == 0.0:
+    if not all(math.isfinite(x) for x in vector):
+        raise SlipRankError("载荷方向转换超出浮点数范围，请检查指数和 c_over_a。")
+    if not any(vector):
         raise SlipRankError("载荷方向是零矢量。请给出非零的 Miller、Miller–Bravais 或直角坐标方向。")
     return vector
 
@@ -298,17 +307,30 @@ def plane_normal_and_shear(
     return _vectors(system, c_over_a)
 
 
+@lru_cache(maxsize=16)
+def _unit_systems(structure: str, c_over_a: float | None):
+    """Only crystal geometry is shared across orientations with the same c/a."""
+    rows = []
+    for system in systems_for(structure):
+        normal, shear = _vectors(system, c_over_a)
+        try:
+            rows.append((system, unit(normal), unit(shear)))
+        except ValueError as exc:
+            raise SlipRankError("无法归一化晶体方向，请检查 c_over_a。") from exc
+    return tuple(rows)
+
+
 def _score_system(
     system: DeformationSystem,
     *,
     loading: str,
-    load: tuple[float, float, float],
-    c_over_a: float | None,
+    load_unit: tuple[float, float, float],
+    normal_unit: tuple[float, float, float],
+    shear_unit: tuple[float, float, float],
     stress: float | None,
     crss: float | None,
 ) -> SystemScore:
-    normal, shear = _vectors(system, c_over_a)
-    schmid_tension = dot(unit(normal), unit(load)) * dot(unit(shear), unit(load))
+    schmid_tension = dot(normal_unit, load_unit) * dot(shear_unit, load_unit)
     if system.polarity == "bidirectional":
         active = abs(schmid_tension)
     elif loading == "tension":
@@ -325,6 +347,8 @@ def _score_system(
         sachs = crss / active
         if tau is not None:
             ratio = tau / crss
+        if not math.isfinite(sachs) or (ratio is not None and not math.isfinite(ratio)):
+            raise SlipRankError(f"{system.family} 的应力计算超出浮点数范围，请核对 CRSS 和应力单位。")
     elif crss is not None and tau is not None:
         ratio = 0.0
     return SystemScore(
@@ -361,17 +385,19 @@ def evaluate(request: AnalysisRequest) -> AnalysisResult:
     """Rank every built-in system for one orientation. This is the calculation entry point."""
     _check_science(request)
     load = _load_cartesian(request)
+    load_unit = unit(load)
     crss = request.crss_map()
     scores = [
         _score_system(
             system,
             loading=request.loading,
-            load=load,
-            c_over_a=request.c_over_a,
+            load_unit=load_unit,
+            normal_unit=normal,
+            shear_unit=shear,
             stress=request.applied_stress_MPa,
             crss=crss.get(system.family),
         )
-        for system in systems_for(request.structure)
+        for system, normal, shear in _unit_systems(request.structure, request.c_over_a)
     ]
     scores.sort(key=_rank)
     candidates = [score for score in scores if score.sachs_yield_MPa is not None]

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import itertools
 from dataclasses import dataclass
+from functools import lru_cache
 
 from sliprank.geometry import first_nonzero_sign, format_indices
 
@@ -174,6 +175,7 @@ def bcc_systems() -> tuple[DeformationSystem, ...]:
     return tuple(systems)
 
 
+@lru_cache(maxsize=2)
 def systems_for(structure: str) -> tuple[DeformationSystem, ...]:
     if structure == "hcp":
         return hcp_systems()
@@ -182,6 +184,7 @@ def systems_for(structure: str) -> tuple[DeformationSystem, ...]:
     raise ValueError(structure)
 
 
+@lru_cache(maxsize=2)
 def families_for(structure: str) -> tuple[str, ...]:
     seen: list[str] = []
     for system in systems_for(structure):

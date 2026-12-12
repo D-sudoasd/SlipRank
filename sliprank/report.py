@@ -263,7 +263,7 @@ def render_summary(results: list[AnalysisResult], input_name: str) -> str:
             for result in results
         ],
     }
-    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    return json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
 
 
 def render_svg(results: list[AnalysisResult]) -> str:

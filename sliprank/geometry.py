@@ -24,6 +24,7 @@ BCC planes and directions use the cubic Cartesian components of the Miller indic
 from __future__ import annotations
 
 import math
+import sys
 from typing import Sequence
 
 Vector = tuple[float, float, float]
@@ -53,13 +54,23 @@ def dot(left: Sequence[float], right: Sequence[float]) -> float:
 
 
 def norm(vector: Sequence[float]) -> float:
-    return math.sqrt(dot(vector, vector))
+    square = dot(vector, vector)
+    if square < sys.float_info.min or not math.isfinite(square):
+        return math.hypot(*vector)
+    return math.sqrt(square)
 
 
 def unit(vector: Sequence[float]) -> Vector:
+    if not all(math.isfinite(value) for value in vector):
+        raise ValueError("non-finite direction")
     length = norm(vector)
     if length == 0.0:
         raise ValueError("zero vector")
+    if not math.isfinite(length) or length < sys.float_info.min:
+        # A finite direction can still have an unrepresentable length.
+        scale = max(abs(value) for value in vector)
+        vector = tuple(value / scale for value in vector)
+        length = norm(vector)
     return (vector[0] / length, vector[1] / length, vector[2] / length)
 
 
